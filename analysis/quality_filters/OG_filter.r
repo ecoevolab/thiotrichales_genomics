@@ -77,5 +77,14 @@ ggplot(genoma_freq, aes(x = genoma, y = n_OG, fill = n_OG)) +
   theme_classic() +
   theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 8))
 
+# Extraer la columna de los OG para el alineamiento
+alig <- OG_80$Orthogroup
+# guardar en un tsv
+write.table(alig, file = "ID_OGs_HG.tsv", sep = "\t", row.names = FALSE, quote = FALSE, col.names = FALSE)
+
+
+
+
+
 
 
