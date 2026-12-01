@@ -16,5 +16,8 @@ p1
 ggsave("test.png", width = 5, height = 8)
 
 # Extraer el orden de las ramas
-get_taxa_name(p1) 
+orden <- get_taxa_name(p1) 
+
+# guardar el orden
+write.table(orden , file = "ID.txt",  row.names = FALSE, sep = ",", col.names = FALSE, quote = FALSE)
 
