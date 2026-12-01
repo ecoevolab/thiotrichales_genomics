@@ -3,53 +3,46 @@ library(ggplot2)
 library(cowplot)
 
 setwd("/Users/monicareyes/Desktop/input_grafica/grafica/")
-
-archivo_ids  <- "ID.txt"
-archivo_completeness <- "input_Completeness.csv"
-archivo_assembly <- "input_genome_size.csv"
-archivo_cds  <- "input_CDS_count.csv"
-archivo_bgcs <- "input_bgc.csv"
-archivo_genes <- "vecindarios_detalle.csv"  
-archivo_pares_bgc <- "pb_d_bgc.csv"
-
+archivo_tabla <- "tabla_genomas.csv"
+archivo_genes <- "vecindario_detalle.csv"
+archivo_ids <- NULL
 ruta_salida <- "grafica_completa.png"
 
-genome_ids <- trimws(readLines(archivo_ids))
-genome_ids <- genome_ids[nzchar(genome_ids)]
-n_muestras <- length(genome_ids)
-
-cat("Filas:", n_muestras, "\n")
 
 archivo_valido <- function(archivo) {
   !is.na(archivo) && nzchar(archivo) && file.exists(archivo) && file.size(archivo) > 0
 }
 
-cargar_columna <- function(archivo, n_esperado, nombre) {
-  if (!archivo_valido(archivo)) return(NULL)
-  valores <- read.csv(archivo, header = FALSE)$V1
-  if (length(valores) != n_esperado) {
-    warning(nombre, ": tiene ", length(valores), " filas, se esperaban ", n_esperado, ". Se omite.")
-    return(NULL)
+if (!archivo_valido(archivo_tabla)) stop("no se proporciono el archivo de entrada '", archivo_tabla, "' en ", getwd())
+tab <- read.csv(archivo_tabla, stringsAsFactors = FALSE, colClasses = c(genoma = "character"))
+tab$genoma <- trimws(tab$genoma)
+
+
+if (!is.null(archivo_ids)) { 
+  ids <- unique(trimws(readLines(archivo_ids))) 
+  ids <- ids[nzchar(ids)]
+  faltan <- setdiff(ids, tab$genoma)
+  if (length(faltan) > 0) {
+    warning("estos IDs de archivo_ids no estan en la tabla: ",
+            paste(faltan, collapse = ", "))
   }
-  valores
+  ids <- ids[ids %in% tab$genoma]
+  tab <- tab[match(ids, tab$genoma), ] 
 }
 
-completeness <- cargar_columna(archivo_completeness, n_muestras, "completeness")
-assembly <- cargar_columna(archivo_assembly, n_muestras, "assembly size")
-cds   <- cargar_columna(archivo_cds, n_muestras, "CDS count")
-bgcs     <- cargar_columna(archivo_bgcs, n_muestras, "BGCs")
-pb_bgcs <- NULL
-if (archivo_valido(archivo_pares_bgc)) {
-  pb_raw <- read.delim(archivo_pares_bgc, stringsAsFactors = FALSE,
-                       colClasses = c(genoma = "character"))
-  pb_raw$genoma <- trimws(pb_raw$genoma)
-  sin_bgc <- setdiff(genome_ids, pb_raw$genoma)
-  if (length(sin_bgc) > 0) {
-    warning("estos genomas no aparecen en el archivo de pares de bases de BGCs: ",
-            paste(sin_bgc, collapse = ", "))
-  }
-  pb_bgcs <- pb_raw$total_bp_bgcs[match(genome_ids, pb_raw$genoma)]
+genome_ids <- tab$genoma
+n_muestras <- nrow(tab)
+
+col_o_null <- function(nombre) {
+  if (!(nombre %in% names(tab)) || all(is.na(tab[[nombre]]))) return(NULL)
+  tab[[nombre]]
 }
+
+completeness <- col_o_null("completeness")
+assembly <- col_o_null("tamano_genoma")
+cds <- col_o_null("cds_count")
+bgcs <- col_o_null("porcentaje_bgc") 
+pb_bgcs <- col_o_null("bp_bgcs") 
 
 
 genes_pattern1 <- c("murG", "murC", "murB", "ddl", "ftsZ", "ftsQ", "lpxC", "ftsA")  
@@ -66,7 +59,7 @@ if (archivo_valido(archivo_genes)) {
   
   sin_datos <- setdiff(genome_ids, genes_long$genome_id)
   if (length(sin_datos) > 0) {
-    warning("estos genomas de ID.txt no aparecen en el csv de genes: ",
+    warning("estos genomas de la tabla no aparecen en el csv de genes: ",
             paste(sin_datos, collapse = ", "))
   }
   
@@ -100,6 +93,7 @@ titulos <- list(
   id_completeness = 'genome ID   completeness [%]',
   assembly = 'assembly size\n[Mbp]',
   cds = 'CDS count\n(x1000)',
+  cds_n = 'CDS\n [count]',
   bgcs = 'BGCs\n[%]',
   pb_bgcs = 'BGCs\n[bp]',
   pattern = 'pattern'
@@ -161,13 +155,31 @@ cds_k <- if (!is.null(cds)) { if (max(cds, na.rm = TRUE) > 1000) cds / 1000 else
 p3 <- agregar_barras(cds_k, titulos$cds, colores$cds, 15, 5)
 if (!is.null(p3)) { plots <- append(plots, list(p3)); anchos <- c(anchos, 1.2) }
 
+if (!is.null(cds)) {  
+  df_plot <- data.frame( 
+    y = 1:n_muestras,
+    valor = ifelse(is.na(cds), "NA",
+                   format(round(cds), big.mark = ",", scientific = FALSE, trim = TRUE)))
+    p3b <- ggplot(df_plot, aes(x = 0, y = y)) +
+      geom_text(aes(label = valor), hjust = 0.5, vjust = 0.5, size = 4, fontface = "bold") +
+      scale_y_reverse(limits = c(n_muestras + 0.5, 0.5)) + 
+      xlim(-1, 1) +   
+      labs(title = titulos$cds_n) +
+      theme_void() + 
+      theme(plot.title = element_text(hjust = 0.5, size = 12, face = "bold"),
+            plot.margin = unit(c(0.5, 0.2, 1.5, 0.2), "cm"))      
+    plots <- append(plots, list(p3b)); anchos <- c(anchos, 0.9)
+}
+
+
 p4 <- agregar_barras(bgcs, titulos$bgcs, colores$bgcs, 35, 10)
 if (!is.null(p4)) { plots <- append(plots, list(p4)); anchos <- c(anchos, 1.2) }
 
 if (!is.null(pb_bgcs)) {
   df_plot <- data.frame(
     y = 1:n_muestras,
-    valor = format(round(pb_bgcs), big.mark = ",", scientific = FALSE, trim = TRUE)
+    valor = ifelse(is.na(pb_bgcs), "NA",
+      format(round(pb_bgcs), big.mark = ",", scientific = FALSE, trim = TRUE))
   )
   p4b <- ggplot(df_plot, aes(x = 0, y = y)) +
     geom_text(aes(label = valor), hjust = 0.5, vjust = 0.5, size = 4, fontface = "bold") +
